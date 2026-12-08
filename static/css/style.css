@@ -131,3 +131,9 @@ pre code { background: none; padding: 0; }
   color: var(--muted);
   margin-top: 0.25rem;
 }
+
+/* Post images, tables and lists */
+main img { max-width: 100%; height: auto; }
+main table { margin: 0 0 1.2rem; border-collapse: collapse; }
+main th, main td { padding: 0.2rem 0.6rem 0.2rem 0; text-align: left; }
+main ul { margin-bottom: 1.2rem; }
