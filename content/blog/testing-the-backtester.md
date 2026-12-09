@@ -62,11 +62,11 @@ Bitstamp sends market orders in a special way: as an order at a price of 999,999
 
 ## Most of the fixes were already written
 
-hftbacktest's maintainer hasn't merged anything since December 2025, and 19 pull requests are waiting. Most of the fixes I needed were among them, by rxj0102 (#348, #349), Vedant Jawandhia (#323) and rux-eth (#331). What I did:
+hftbacktest's maintainer hasn't merged anything since December 2025, and 19 pull requests are waiting. Most of the fixes I needed were among them, by rxj0102 (#348, #349), Vedant Jawandhia (#323) and rux-eth (#331). Two more had been worked out in review comments on #323 by Altairpaca and CthulhuMythos, but never made it into a pull request. What I did:
 
-- tested them against the real data and the known cases;
-- fixed the bugs that no open pull request covered;
-- wrote the tests. Each of my fixes has a test that fails without it.
+- tested all of them against the real data and the known cases;
+- applied the reviewers' fixes, and added one I didn't find anywhere: a changed order traded its old size;
+- wrote the tests. Each fix I committed has a test that fails without it.
 
 [The fork](https://github.com/oxarbitrage/hftbacktest) keeps everyone's commits under their own names. It's a fork with fixes, not a replacement: there are no releases, and no promise of updates. Upstream remains the project.
 
