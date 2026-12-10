@@ -74,9 +74,11 @@ hftbacktest's maintainer hasn't merged anything since December 2025, and 19 pull
 
 ## Not a bug, but worth knowing
 
-hftbacktest fills a waiting order whenever the other side's price reaches it, even if no trade happens. That rule is documented. On this data, it filled fixed orders 6.2 times as often as my simulator, which waits for real trades to work through the queue. About 80 % of hftbacktest's fills came with no trade behind them.
+hftbacktest fills a waiting order whenever the other side's price reaches it, even if no trade happens. That rule is documented. On this data, it filled fixed orders about 6 times as often as my simulator (5.7× counting all fills, 6.2× averaging the 13 days), which waits for real trades to work through the queue. About 80 % of hftbacktest's fills came with no trade behind them.
 
 Neither rule is the truth; the truth needs real fills from your own account. But if a backtest says a strategy gets lots of fills, it's worth knowing which rule produced them.
+
+*Update, 10 December:* the extra fills also look better than real ones. A minute after the fill, the fills both simulators agree on had lost about 2.1 basis points (0.021 %), the extra ones only 0.6, so a backtest with the touch rule overstates fill quality too. The fork now has an [example](https://github.com/oxarbitrage/hftbacktest/blob/main/hftbacktest/examples/fill_quality.rs) that measures this on your own data.
 
 * * *
 
