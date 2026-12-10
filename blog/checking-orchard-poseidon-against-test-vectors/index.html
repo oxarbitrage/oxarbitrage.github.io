@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Checking Orchard&#x27;s Poseidon Against the Test Vectors | oxarbitrage</title>
+  <link rel="stylesheet" href="https://oxarbitrage.github.io/css/style.css">
+</head>
+<body>
+  <header>
+    <a href="https:&#x2F;&#x2F;oxarbitrage.github.io" class="logo-link">
+      <img src="https://oxarbitrage.github.io/logo.png" alt="oxarbitrage logo" class="logo">
+    </a>
+    <nav>
+      <a href="https:&#x2F;&#x2F;oxarbitrage.github.io">home</a>
+      <a href="https://oxarbitrage.github.io/about">about</a>
+      <a href="https://oxarbitrage.github.io/projects">projects</a>
+      <a href="https://oxarbitrage.github.io/blog">blog</a>
+    </nav>
+  </header>
+  <main>
+    
+<article>
+  <h1>Checking Orchard&#x27;s Poseidon Against the Test Vectors</h1>
+  <p><a href="https://github.com/zcash/ironwood">ironwood</a> is a Lean 4 formalization of Zcash's Orchard circuits. Its security theorems are stated against Lean definitions of the primitives, such as the Poseidon hash and the curve generators. A proof about the wrong function proves nothing, so a basic question is whether those definitions compute what Zcash actually computes.</p>
+<p><a href="https://github.com/zcash/zcash-test-vectors">zcash-test-vectors</a> is the reference: inputs and outputs produced by the Python implementation the other Zcash implementations test against. <a href="https://github.com/zcash/ironwood/pull/229">PR #229</a> (open, awaiting review), part of <a href="https://github.com/zcash/ironwood/issues/204">#204</a>, connects the two with Lean theorems.</p>
+<hr />
+<h2 id="what-is-proved">What is proved</h2>
+<table><thead><tr><th>zcash-test-vectors</th><th>Theorem</th></tr></thead><tbody>
+<tr><td><code>poseidon.py</code> round constants (64×3) and MDS matrix (3×3)</td><td>ironwood's constants equal the generator's</td></tr>
+<tr><td><code>orchard_poseidon</code>, 11 vectors</td><td>the Poseidon permutation reproduces every one</td></tr>
+<tr><td><code>orchard_poseidon_hash</code>, 11 vectors</td><td>the constant-length hash reproduces every one</td></tr>
+<tr><td><code>orchard_generators</code>, 9 points</td><td>each generator is the point its encoding denotes</td></tr>
+</tbody></table>
+<p>The theorems are about the definitions the circuit and security theorems already use, not copies made for testing.</p>
+<hr />
+<h2 id="how">How</h2>
+<p>A script reads the vectors from a pinned commit of zcash-test-vectors and writes them into Lean data modules. It parses <code>poseidon.py</code> for the constants rather than running it. A manifest records each file's hash, and CI checks the hashes on every run.</p>
+<p>The theorems are then proved by evaluation in Lean's kernel. Evaluating Poseidon directly over the field type was too slow, so the evaluation runs on a natural-number mirror, and a separate theorem proves the mirror equals the real permutation for every input. Two more theorems close the obvious gaps: one shows all the vectors are present, so no check passes vacuously, and one shows every value is a canonical field element, so nothing is lost converting them.</p>
+<p>Generators are compared through their compressed encodings. Encoding is injective on the curve, so each theorem says the model's point is the only curve point with the vector's encoding.</p>
+<p>ironwood's CI re-proves every vector on every change. Changing one hex digit in a data module, or deleting a vector, makes a theorem fail to build.</p>
+<hr />
+<h2 id="what-it-doesn-t-cover">What it doesn't cover</h2>
+<p>Test vectors check a definition on finitely many inputs. They catch a wrong constant or a transposed matrix, which is the kind of mistake that is easy to make when porting by hand, but they don't prove the definition right everywhere.</p>
+<p>The rest of Orchard is not covered yet: the rest of the nullifier derivation, Sinsemilla, the group-hash function itself (only its nine outputs are checked here), the Merkle tree, value commitments beyond their two bases, and the key components.</p>
+<hr />
+<h2 id="source">Source</h2>
+<ul>
+<li><a href="https://github.com/zcash/ironwood/pull/229">zcash/ironwood PR #229</a>, for <a href="https://github.com/zcash/ironwood/issues/204">#204</a></li>
+<li><a href="https://github.com/zcash/zcash-test-vectors">zcash/zcash-test-vectors</a>, pinned at <code>78321bea</code></li>
+<li>Earlier on this blog: <a href="https://oxarbitrage.github.io/blog/formally-verifying-the-zcash-orchard-stack/">Formally Verifying the Zcash Orchard Cryptographic Stack</a></li>
+</ul>
+
+</article>
+
+  </main>
+  <footer>
+    <a href="https:&#x2F;&#x2F;github.com&#x2F;oxarbitrage">github</a>
+     · <a href="https:&#x2F;&#x2F;bsky.app&#x2F;profile&#x2F;oxarbitrage.bsky.social">bluesky</a>
+    
+  </footer>
+</body>
+</html>

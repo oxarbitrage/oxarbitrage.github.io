@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Who Gets the Money in a Crypto Trade? | oxarbitrage</title>
+  <link rel="stylesheet" href="https://oxarbitrage.github.io/css/style.css">
+</head>
+<body>
+  <header>
+    <a href="https:&#x2F;&#x2F;oxarbitrage.github.io" class="logo-link">
+      <img src="https://oxarbitrage.github.io/logo.png" alt="oxarbitrage logo" class="logo">
+    </a>
+    <nav>
+      <a href="https:&#x2F;&#x2F;oxarbitrage.github.io">home</a>
+      <a href="https://oxarbitrage.github.io/about">about</a>
+      <a href="https://oxarbitrage.github.io/projects">projects</a>
+      <a href="https://oxarbitrage.github.io/blog">blog</a>
+    </nav>
+  </header>
+  <main>
+    
+<article>
+  <h1>Who Gets the Money in a Crypto Trade?</h1>
+  <p>Every trade has two sides. The <strong>maker</strong> left an order waiting in the book. The <strong>taker</strong> came along and traded against it. The exchange charges them fees.</p>
+<p>So who ends up ahead? And how much does being fast help?</p>
+<p>I built <a href="https://github.com/oxarbitrage/mm-latency-lab">mm-latency-lab</a>, a simulator in Rust, to find out. It replays 13 days of Bitstamp order books that I recorded in November 2026. The short answers:</p>
+<ul>
+<li><strong>Who gets the money:</strong> at public fees, the exchange takes more than makers and takers win from each other.</li>
+<li><strong>Who gets the trade:</strong> price first, then speed.</li>
+</ul>
+<hr />
+<h2 id="follow-the-money">Follow the money</h2>
+<p>This part has no bots in it, only the 287,000 real trades in the recording. For each one, I look at the market price 10 seconds later. If the maker bought and the price is now higher, the maker is ahead and the taker is behind by the same amount.</p>
+<p>Per 10,000 traded (euros, or dollars for EUR/USD):</p>
+<table><thead><tr><th>Market</th><th style="text-align: right">Makers, before fees</th><th style="text-align: right">Takers, before fees</th><th style="text-align: right">Exchange, at its lowest public fees</th></tr></thead><tbody>
+<tr><td>BTC/EUR</td><td style="text-align: right">+0.5 ± 0.4</td><td style="text-align: right">−0.5 ± 0.4</td><td style="text-align: right">3.0</td></tr>
+<tr><td>ETH/EUR</td><td style="text-align: right">+0.2 ± 0.6</td><td style="text-align: right">−0.2 ± 0.6</td><td style="text-align: right">3.0</td></tr>
+<tr><td>SOL/EUR</td><td style="text-align: right">−1.3 ± 0.2</td><td style="text-align: right"><strong>+1.3 ± 0.2</strong></td><td style="text-align: right">3.0</td></tr>
+<tr><td>XRP/EUR</td><td style="text-align: right">−1.7 ± 0.2</td><td style="text-align: right"><strong>+1.7 ± 0.2</strong></td><td style="text-align: right">3.0</td></tr>
+<tr><td>EUR/USD</td><td style="text-align: right">+0.4 ± 0.2</td><td style="text-align: right">−0.4 ± 0.2</td><td style="text-align: right">0.6</td></tr>
+</tbody></table>
+<p>On SOL and XRP, takers beat makers. On BTC and ETH it's too close to call. On EUR/USD makers may be slightly ahead, and the exchange's lead there is within the noise.</p>
+<p>On the crypto markets, the exchange's share is bigger than any of that. A taker on SOL wins 1.3 and pays 3. And 3 is the cheapest public case, where makers pay nothing and takers pay 0.03 %. That tier needs over a billion dollars of trading a month. If both sides were small retail accounts, the exchange would collect 70.</p>
+<p>I can't see what anyone really pays, and some customers pay less than the public fees.</p>
+<hr />
+<h2 id="why-makers-can-lose">Why makers can lose</h2>
+<p>A maker earns a little on each trade, because they buy just below the market price or sell just above it. Then the price tends to move against them. On SOL, they earn 0.95 and the move costs 2.27.</p>
+<p>A fast maker has a better chance of cancelling before that happens. So what is speed worth? Here the bots come in.</p>
+<p>This is a simulated bot that always matches the best price, running alone at different delays. The chart compares its trades with the same bot at 1 ms, one second after each trade:</p>
+<p><img src="/img/mm-latency.svg" alt="Line chart: compared with 1 ms, fills on four crypto books get 0.7 to 1.2 basis points worse at 25 ms and then level off. EUR/USD stays nearly flat." /></p>
+<p>On the four crypto markets, a 25 ms delay makes each trade 0.7 to 1.2 basis points worse (one basis point is 1 per 10,000). After that the curve levels off: most of the damage is already done. EUR/USD barely moves.</p>
+<p>I don't know yet why it levels off there. One guess is that Bitstamp follows faster exchanges, and old orders are taken within a few tens of milliseconds of a move. I haven't tested it.</p>
+<p>All delays here are one-way. A bot at 25 ms sees the market 25 ms late, and its orders take another 25 ms to arrive.</p>
+<hr />
+<h2 id="speed-or-price">Speed or price?</h2>
+<p>Next I raced the bots against each other on BTC/EUR. They see each other's orders and compete for the same trades. Three of the strategies:</p>
+<ul>
+<li><strong><code>join</code></strong> matches the best price.</li>
+<li><strong><code>inside</code></strong> beats the best price by one tick, unless the gap is already tight. Then it stands back.</li>
+<li><strong><code>fixed</code></strong> stays 0.02 % away from the middle of the market.</li>
+</ul>
+<table><thead><tr><th>Race</th><th>Who gets more trades</th><th style="text-align: right">Share</th></tr></thead><tbody>
+<tr><td><code>inside</code> at 1 ms vs <code>inside</code> at 10 ms</td><td>the faster one</td><td style="text-align: right">74 %</td></tr>
+<tr><td><code>join</code> at 1 ms vs <code>join</code> at 10 ms</td><td>the faster one</td><td style="text-align: right">62 %</td></tr>
+<tr><td><code>fixed</code> at 1 ms vs <code>fixed</code> at 10 ms</td><td>the faster one, just</td><td style="text-align: right">58 %</td></tr>
+<tr><td><code>inside</code> at 50 ms vs <code>fixed</code> at 1 ms</td><td><strong>the slower one</strong></td><td style="text-align: right">83 %</td></tr>
+<tr><td><code>join</code> at 50 ms vs <code>fixed</code> at 1 ms</td><td><strong>the slower one</strong></td><td style="text-align: right">79 %</td></tr>
+<tr><td><code>inside</code> at 10 ms vs <code>join</code> at 1 ms</td><td><strong>the slower one</strong>, probably</td><td style="text-align: right">55–62 %</td></tr>
+</tbody></table>
+<p>Bots that stay close to the market beat the one that stays far from it. That's almost obvious, but a 49 ms head start doesn't change it. Speed decides between bots that follow the same rule: between two <code>inside</code> bots, being 1 ms faster gets two out of three trades.</p>
+<p>Winning trades isn't winning money, though. These are simple textbook rules, and none of them shows a reliable profit, even before fees. One did look good on the two days I used for tuning: it made 1.3 basis points. On the 13 days I had held back, it lost 0.4.</p>
+<hr />
+<h2 id="what-this-doesn-t-show">What this doesn't show</h2>
+<ul>
+<li><strong>Who the traders are.</strong> The recording has order numbers, not names. I can say "makers" and "takers", not "big firms".</li>
+<li><strong>Realised profit.</strong> I compare each trade with the market price a little later. Traders may hedge somewhere I can't see.</li>
+<li><strong>Other exchanges.</strong> This is one exchange and 13 days.</li>
+<li><strong>How real traders would react.</strong> In the bot races, the recorded traders ignore my bots, and delays never vary.</li>
+</ul>
+<p>The idea that being slow hurts market makers isn't new. <a href="https://arxiv.org/abs/1610.00261">Lehalle and Mounjid</a> modelled it, and a <a href="https://arxiv.org/abs/2609.18019">recent paper</a> measures the effect of delay on passive orders in S&amp;P 500 futures.</p>
+<hr />
+<h2 id="try-it">Try it</h2>
+<pre data-lang="sh" style="background-color:#2b303b;color:#c0c5ce;" class="language-sh "><code class="language-sh" data-lang="sh"><span style="color:#bf616a;">git</span><span> clone https://github.com/oxarbitrage/mm-latency-lab &amp;&amp; </span><span style="color:#96b5b4;">cd</span><span> mm-latency-lab
+</span><span style="color:#bf616a;">cargo</span><span> run</span><span style="color:#bf616a;"> --release --bin</span><span> race -- inside:0.5@1 inside:0.5@5 --demo
+</span></code></pre>
+<p>That races two identical bots, one at 1 ms and one at 5 ms, and ends with a table of who got the money. The demo market is synthetic, so it shows how the tool works and says nothing about real markets. You can bring your own data, or write your own strategy as one function.</p>
+<p>The <a href="https://github.com/oxarbitrage/mm-latency-lab/blob/main/docs/RESULTS.md">full results</a> have every number and error bar. I wrote down the <a href="https://github.com/oxarbitrage/mm-latency-lab/blob/main/docs/MONEY.md">method for the money split</a> before computing any of it.</p>
+<p><em>Source: my own recordings of Bitstamp's public market data. Bitstamp has no part in this post and doesn't endorse it. Fees are from its schedule valid from 9 July 2026.</em></p>
+
+</article>
+
+  </main>
+  <footer>
+    <a href="https:&#x2F;&#x2F;github.com&#x2F;oxarbitrage">github</a>
+     · <a href="https:&#x2F;&#x2F;bsky.app&#x2F;profile&#x2F;oxarbitrage.bsky.social">bluesky</a>
+    
+  </footer>
+</body>
+</html>

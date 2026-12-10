@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>When a Timeout Is Not a NotFound: Reproducing Zebra&#x27;s Sync Stall in TLA+ | oxarbitrage</title>
+  <link rel="stylesheet" href="https://oxarbitrage.github.io/css/style.css">
+</head>
+<body>
+  <header>
+    <a href="https:&#x2F;&#x2F;oxarbitrage.github.io" class="logo-link">
+      <img src="https://oxarbitrage.github.io/logo.png" alt="oxarbitrage logo" class="logo">
+    </a>
+    <nav>
+      <a href="https:&#x2F;&#x2F;oxarbitrage.github.io">home</a>
+      <a href="https://oxarbitrage.github.io/about">about</a>
+      <a href="https://oxarbitrage.github.io/projects">projects</a>
+      <a href="https://oxarbitrage.github.io/blog">blog</a>
+    </nav>
+  </header>
+  <main>
+    
+<article>
+  <h1>When a Timeout Is Not a NotFound: Reproducing Zebra&#x27;s Sync Stall in TLA+</h1>
+  <p>A bug that takes fourteen hours to reproduce on mainnet is a bug you cannot
+iterate on. Zebra's genesis-to-tip sync stall — where the block download pipeline
+froze for minutes in the sandblasting region around two million blocks, resetting
+over and over and never reaching tip — was exactly that kind of bug. It was
+diagnosed and fixed in
+<a href="https://github.com/ZcashFoundation/zebra/pull/10679">ZcashFoundation/zebra#10679</a>
+(symptom thread <a href="https://github.com/ZcashFoundation/zebra/issues/5709">#5709</a>).
+This post shows that the same stall can be reproduced in <em>seconds</em> as a
+model-checker counterexample — and that the fix can be shown to close it — with a
+small TLA+ spec, <a href="https://github.com/oxarbitrage/zcash-p2p-spec/blob/main/sync_scheduler.tla"><code>sync_scheduler.tla</code></a>.</p>
+<hr />
+<h2 id="the-bug">The bug</h2>
+<p>During initial sync a Zebra node downloads blocks from a <em>pool</em> of peers, routed
+by an inventory registry that records which peer is believed to hold which block.
+Two defects combined to turn ordinary network hiccups into a stall the node
+could not sync past:</p>
+<ol>
+<li><strong>Registry poisoning.</strong> The router marked a block "missing on peer <em>P</em>" on
+<em>any</em> request failure — timeouts and dropped connections included, not just an
+explicit <code>notfound</code>. Once every peer holding a block had been poisoned by a
+transient error, <code>getdata</code> could no longer be routed to a peer that had it.</li>
+<li><strong>Silent drop.</strong> A download that failed with <code>NotFound</code> was discarded instead
+of re-queued, so a single frontier block stuck at the checkpoint boundary was
+never re-fetched — wedging the verify pipeline until an eight-minute timeout
+fired and the node reset, only to wedge again.</li>
+</ol>
+<p>These only bite on a <em>degraded peer set</em>, where only a small minority of peers
+are at tip; on a healthy network the redundancy hides them. The fix marks
+inventory missing <strong>only</strong> on an explicit <code>notfound</code>, and re-queues <code>NotFound</code>
+blocks under a bounded retry count, routed away from the peer that said
+<code>notfound</code>. (The fix carries a third change — tolerating a duplicate-queued block
+in a batch instead of dropping the rest — that is a batching detail the model
+leaves out.)</p>
+<p>This is not a wire-protocol bug, so ZIP-204 needs no change. It is an
+implementation-level inference error — treating "no response" as "<code>notfound</code>" —
+and it lives one layer above the per-connection protocol, in the download
+scheduler and its routing registry.</p>
+<h2 id="the-model">The model</h2>
+<p>A single syncer downloads blocks <code>1..MaxBlock</code> from a set of <code>Peers</code>. Ground
+truth — which peer actually holds which block — is fixed, but <strong>the scheduler
+never reads it directly</strong>; it learns a peer's contents only through deliveries
+and <code>notfound</code>, exactly as a real node does. Two boolean constants select pre- or
+post-fix Zebra:</p>
+<pre style="background-color:#2b303b;color:#c0c5ce;"><code><span>BuggyRouting = TRUE   transient error marks the peer &quot;missing&quot;  (the poisoning bug)
+</span><span>             = FALSE  transient error leaves the entry &quot;unknown&quot;
+</span><span>
+</span><span>BuggyDrop    = TRUE   notfound silently drops the block         (the wedge bug)
+</span><span>             = FALSE  notfound re-queues with bounded retries
+</span></code></pre>
+<p>The whole poisoning bug fits in one line — the registry update on a transient
+error:</p>
+<pre data-lang="tla" style="background-color:#2b303b;color:#c0c5ce;" class="language-tla "><code class="language-tla" data-lang="tla"><span>/\ avail&#39; = [ avail EXCEPT ![p][b] = IF BuggyRouting THEN &quot;missing&quot; ELSE &quot;unknown&quot; ]
+</span></code></pre>
+<p>When <code>BuggyRouting</code> is true, a timeout on a peer that <em>does</em> hold the block writes
+<code>"missing"</code> into the registry: a lie the router will believe forever.</p>
+<p>The model checks two properties. <strong><code>RegistryHonest</code></strong> (safety) says the registry
+never marks a peer missing for a block it holds — the formal statement of "a
+timeout is not a <code>notfound</code>." <strong><code>EventuallyAllVerified</code></strong> (liveness,
+<code>&lt;&gt;(verified = Blocks)</code>) says every block is eventually verified; the stall <em>is</em> a
+violation of this. Strong fairness covers the progress actions, but
+<code>TransientError</code> gets <strong>none</strong> — so the stall must arise from a finite, unlucky
+burst of errors, not from errors happening forever.</p>
+<h2 id="the-counterexample">The counterexample</h2>
+<p>With the buggy switches on and the smallest interesting peer set — <code>p_tip</code> holds
+both blocks, <code>p_lag</code> holds only block 1 — TLC produces a five-state stall:</p>
+<pre style="background-color:#2b303b;color:#c0c5ce;"><code><span>1. Request block 1 from p_tip
+</span><span>2. Deliver block 1                   verified = {1}
+</span><span>3. Request block 2 from p_lag        (which does not have it)
+</span><span>4. p_lag returns notfound for block 2 — silently dropped (BuggyDrop)
+</span><span>5. ... stutter forever, verified = {1}, never {1, 2}
+</span></code></pre>
+<p>The genesis-to-tip stall, in five steps, in under a second:</p>
+<table><thead><tr><th>Config</th><th>Switches</th><th>Checks</th><th>Result</th></tr></thead><tbody>
+<tr><td><code>sync_scheduler_poison.cfg</code></td><td>buggy</td><td><code>RegistryHonest</code></td><td><strong>violated</strong> — a timeout poisons a holder</td></tr>
+<tr><td><code>sync_scheduler_buggy.cfg</code></td><td>buggy</td><td><code>EventuallyAllVerified</code></td><td><strong>violated</strong> — the stall</td></tr>
+<tr><td><code>sync_scheduler_fixed.cfg</code></td><td>fixed</td><td>invariants + liveness</td><td>holds</td></tr>
+</tbody></table>
+<p>Flip both switches to <code>FALSE</code> and the same model, peer set, and adversarial
+errors complete the frontier every time. The model <em>distinguishes</em> the buggy and
+fixed designs — which is the whole point.</p>
+<h2 id="why-bother-since-it-s-already-fixed">Why bother, since it's already fixed</h2>
+<p>The value is that the properties generalize. <code>RegistryHonest</code> plus a
+download-pipeline progress property — <em>no transient failure can permanently
+remove a block from the set of fetchable blocks</em> — is a reusable harness against
+the whole class of "transient error poisons routing / silently drops work"
+regressions.</p>
+<p>More broadly: in a peer-to-peer stack the wire protocol is the easy part. The
+subtle liveness bugs live in the <em>inference</em> a node makes from incomplete,
+adversarial information — "no response, therefore the peer doesn't have it."
+Those hide on healthy networks and surface only under load, and they are exactly
+what a model checker is good at flushing out, because it will happily find the
+one unlucky interleaving that production took fourteen hours to stumble into.</p>
+<h2 id="source">Source</h2>
+<ul>
+<li>Symptom: <a href="https://github.com/ZcashFoundation/zebra/issues/5709">zebra#5709</a> · Fix: <a href="https://github.com/ZcashFoundation/zebra/pull/10679">zebra#10679</a></li>
+<li>Model: <a href="https://github.com/oxarbitrage/zcash-p2p-spec/pull/3">zcash-p2p-spec#3</a> — <a href="https://github.com/oxarbitrage/zcash-p2p-spec/blob/main/sync_scheduler.tla"><code>sync_scheduler.tla</code></a> and the <a href="https://github.com/oxarbitrage/zcash-p2p-spec/blob/main/documents/sync-stall-modeling.md">full write-up</a></li>
+</ul>
+
+</article>
+
+  </main>
+  <footer>
+    <a href="https:&#x2F;&#x2F;github.com&#x2F;oxarbitrage">github</a>
+     · <a href="https:&#x2F;&#x2F;bsky.app&#x2F;profile&#x2F;oxarbitrage.bsky.social">bluesky</a>
+    
+  </footer>
+</body>
+</html>
